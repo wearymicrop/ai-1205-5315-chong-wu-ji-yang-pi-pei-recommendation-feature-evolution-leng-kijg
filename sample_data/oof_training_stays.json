@@ -1,0 +1,14 @@
+{
+  "training_rows": [
+    {"stay_id": "st-01", "fold_id": 0, "breed_group": "CORGI", "cage_tier": "SUITE_L", "stay_days": 3, "booked": 1},
+    {"stay_id": "st-02", "fold_id": 0, "breed_group": "CORGI", "cage_tier": "SUITE_L", "stay_days": 2, "booked": 0},
+    {"stay_id": "st-03", "fold_id": 1, "breed_group": "CORGI", "cage_tier": "SUITE_L", "stay_days": 4, "booked": 1},
+    {"stay_id": "st-04", "fold_id": 1, "breed_group": "POODLE", "cage_tier": "STD_M", "stay_days": 2, "booked": 1},
+    {"stay_id": "st-05", "fold_id": 2, "breed_group": "POODLE", "cage_tier": "STD_M", "stay_days": 5, "booked": 0},
+    {"stay_id": "st-06", "fold_id": 2, "breed_group": "SHIBA", "cage_tier": "STD_M", "stay_days": 3, "booked": 1},
+    {"stay_id": "st-07", "fold_id": 3, "breed_group": "CORGI", "cage_tier": "SUITE_L", "stay_days": 3, "booked": 1},
+    {"stay_id": "st-08", "fold_id": 3, "breed_group": "SHIBA", "cage_tier": "STD_M", "stay_days": 1, "booked": 0},
+    {"stay_id": "st-09", "fold_id": 4, "breed_group": "POODLE", "cage_tier": "STD_M", "stay_days": 3, "booked": 1},
+    {"stay_id": "st-10", "fold_id": 4, "breed_group": "GOLDEN", "cage_tier": "VIP_XL", "stay_days": 7, "booked": 1}
+  ]
+}

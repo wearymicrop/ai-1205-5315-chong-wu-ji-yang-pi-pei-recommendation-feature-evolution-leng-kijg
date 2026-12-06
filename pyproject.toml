@@ -1,0 +1,13 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pet-stay-features"
+version = "0.1.0"
+description = "Online feature view evolution, OOF breed target encoding, and cold-start fallback for pet boarding ranking"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]

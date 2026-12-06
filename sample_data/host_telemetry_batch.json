@@ -1,0 +1,33 @@
+{
+  "watermark_utc": "2026-12-05T10:00:00Z",
+  "telemetry_slices": [
+    {
+      "host_id": "host-sh-001",
+      "city_code": "SH",
+      "cage_tier": "SUITE_L",
+      "breed_group": "CORGI",
+      "vacant_cages": 6,
+      "total_cages": 18,
+      "response_sec": 42.0,
+      "temp_c": 23.5,
+      "humidity_pct": 52.0,
+      "stay_count": 48,
+      "booked_count": 21,
+      "ping_ts": "2026-12-05T09:58:10Z"
+    },
+    {
+      "host_id": "host-sh-new-099",
+      "city_code": "SH",
+      "cage_tier": "STD_M",
+      "breed_group": "POODLE",
+      "vacant_cages": 4,
+      "total_cages": 6,
+      "response_sec": 35.0,
+      "temp_c": 24.0,
+      "humidity_pct": 50.0,
+      "stay_count": 2,
+      "booked_count": 1,
+      "ping_ts": "2026-12-05T09:59:00Z"
+    }
+  ]
+}

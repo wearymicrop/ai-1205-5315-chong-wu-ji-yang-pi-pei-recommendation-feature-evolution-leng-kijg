@@ -1,0 +1,33 @@
+{
+  "watermark_utc": "2026-12-05T10:00:00Z",
+  "degraded_slices": [
+    {
+      "host_id": "host-late-77",
+      "city_code": "BJ",
+      "cage_tier": "STD_M",
+      "breed_group": "SHIBA",
+      "vacant_cages": 3,
+      "total_cages": 10,
+      "response_sec": 120.0,
+      "temp_c": 22.0,
+      "humidity_pct": 55.0,
+      "stay_count": 14,
+      "booked_count": 5,
+      "ping_ts": "2026-12-05T09:10:00Z"
+    },
+    {
+      "host_id": "host-ood-900",
+      "city_code": "HZ",
+      "cage_tier": "VIP_XL",
+      "breed_group": "UNKNOWN_EXOTIC",
+      "vacant_cages": 0,
+      "total_cages": 0,
+      "response_sec": 9800.0,
+      "temp_c": 41.5,
+      "humidity_pct": 94.0,
+      "stay_count": 0,
+      "booked_count": 0,
+      "ping_ts": "2026-12-05T09:57:00Z"
+    }
+  ]
+}

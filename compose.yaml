@@ -1,0 +1,16 @@
+services:
+  pet-stay-features:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-18415}:8000"
+    environment:
+      PYTHONPATH: /app/src
+      PET_STAY_DB: /tmp/pet_stay_features.sqlite3
+      PET_STAY_POLICY: /app/configs/pet_stay_policy.json
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

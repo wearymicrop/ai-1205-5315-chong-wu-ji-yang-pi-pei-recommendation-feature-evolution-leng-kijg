@@ -1,0 +1,14 @@
+{
+  "code_version": "2026.12.1",
+  "default_view_namespace": "kennel_ranker",
+  "welford_variance_eps": 1e-6,
+  "oof_num_folds": 5,
+  "oof_smoothing_m": 12.0,
+  "cold_start_min_stays": 8,
+  "cold_start_credibility_m": 10.0,
+  "late_watermark_max_sec": 900,
+  "ood_mahalanobis_threshold": 3.8,
+  "calibration_temperature": 1.25,
+  "ood_energy_threshold": -0.45,
+  "batch_invariance_atol": 1e-6
+}
