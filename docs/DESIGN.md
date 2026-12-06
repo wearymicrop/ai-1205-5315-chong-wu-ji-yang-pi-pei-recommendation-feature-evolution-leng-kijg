@@ -21,6 +21,7 @@
 | 新店冷启兜底 (`new_host_fallback`) | 对低样本新店执行城市×笼型层级收缩与自由能 OOD 拒识 | `POST /api/features/assemble` | `src/pet_stay_features/new_host_fallback/hierarchical_shrinkage.py` `src/pet_stay_features/new_host_fallback/contracts.py` `src/pet_stay_features/new_host_fallback/service.py` | `tests/test_new_host_fallback.py` |
 | 快照哈希缓存 (`snapshot_key_cache`) | 检测血缘环路并维护视图/策略/编码器绑定快照缓存键 | `POST /api/views/{view_id}/promote` | `src/pet_stay_features/snapshot_key_cache/digest_cache.py` `src/pet_stay_features/snapshot_key_cache/contracts.py` `src/pet_stay_features/snapshot_key_cache/service.py` | `tests/test_snapshot_key_cache.py` |
 | 精排特征台账 (`pet_feature_ledger`) | 组装精排特征包写入 WAL 账本并执行跨版本回放审计 | `POST /api/ledger/{ledger_id}/replay` | `src/pet_stay_features/pet_feature_ledger/audit_reconciler.py` `src/pet_stay_features/pet_feature_ledger/contracts.py` `src/pet_stay_features/pet_feature_ledger/service.py` | `tests/test_pet_feature_ledger.py` |
+| 业务时刻装配入口 (`feature_assembly`) | 按业务时刻仅依生效窗仲裁视图、户级源特征/空置率闸门、沿血缘逐代桥接并汇总可回放结果 | `POST /api/features/assemble-at`、`assemble-at` CLI | `src/pet_stay_features/feature_assembly/contracts.py` `src/pet_stay_features/feature_assembly/validation.py` `src/pet_stay_features/feature_assembly/service.py` | `tests/test_feature_assembly_entry.py` |
 
 ## 3. 边界条件与可靠性设计
 
@@ -36,6 +37,8 @@
 | 置信度校准与分布外拒识 | 异常高温/高延迟分布外门店以高置信度混入推荐；直觉处理易导致：未校准分数对极端噪声给出高概率放行 | 对角 Mahalanobis 距离门限配合温度缩放自由能 `E(x) > tau` 拒识 | `src/pet_stay_features/new_host_fallback/hierarchical_shrinkage.py:58` | `tests/test_new_host_fallback.py::TestNewHostFallback::test_ood_anomalous_host_triggers_calibrated_energy_rejection` |
 | 单条与拼批推理结果一致性 | 含填充位拼批推理与单条 `batch=1` 特征输出不一致；直觉处理易导致：填充零行污染批均值方差并改变有效门店得分 | 解析与推理阶段严格屏蔽 `is_pad` 掩码并锁定单样本统计量 | `src/pet_stay_features/kennel_slice_reader/ping_parser.py:156` | `tests/test_kennel_slice_reader.py::TestKennelSliceReader::test_batch_one_vs_padded_batch_invariance` |
 | 版本与参数变更缓存自动失效 | 视图升级、策略改动或血缘成环后复用陈旧快照缓存；直觉处理易导致：特征版本推进后仍命中旧版快照并产生血缘死循环 | 三色 DFS 检环并以 `SHA-256(code, view, schema, encoder, policy)` 自动失效旧缓存 | `src/pet_stay_features/snapshot_key_cache/digest_cache.py:14` | `tests/test_snapshot_key_cache.py::TestSnapshotKeyCache::test_view_promotion_evicts_stale_snapshot_cache` |
+| 业务时刻无生效视图 | 业务时刻落在所有视图生效窗之外（或仅命中未生效已排期视图）；直觉处理易导致：回退借用当前 ACTIVE 视图，用错误世代字段服务现网 | 严格半开窗仲裁返回空，入口返回 `UNSERVABLE/NO_EFFECTIVE_VIEW` 并附全部候选窗；仲裁只认生效窗不认状态 | `src/pet_stay_features/view_version_bridge/bridge_registry.py` `src/pet_stay_features/feature_assembly/service.py` | `tests/test_feature_assembly_entry.py::TestBusinessTimeAssemblyEntry::test_no_covering_window_returns_unservable_without_borrowing_active` |
+| 跨代迁移跳级套变换与坏户连带批处理 | 三代字段演进时跳过中间视图、把末代缩放偏移一次套到旧字段；或必填源特征缺失/空置率越界时补零继续打分并使整批失败 | 沿 `parent_view_id` 根→目标逐代执行仿射变换并记录阶段轨迹；装配前户级闸门仅拒该户（原因码+缺失字段），坏户不产包不入账，批次循环继续 | `src/pet_stay_features/view_version_bridge/bridge_registry.py` `src/pet_stay_features/feature_assembly/validation.py` `src/pet_stay_features/feature_assembly/service.py` | `tests/test_feature_assembly_entry.py::TestBusinessTimeAssemblyEntry::test_lineage_chain_applies_each_stage_scale_and_offset_in_order`、`test_missing_required_source_rejects_only_that_household`、`test_vacancy_rate_out_of_bounds_rejected_without_zero_fill` |
 
 ## 4. 核心不变式与一致性约束
 

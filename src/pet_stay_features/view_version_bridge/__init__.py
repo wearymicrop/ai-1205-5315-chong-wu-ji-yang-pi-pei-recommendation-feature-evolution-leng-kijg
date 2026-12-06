@@ -1,7 +1,8 @@
-"""Feature view versioning, half-open validity interval checks, and cross-generation bridging."""
+"""Feature view versioning, half-open validity intervals, and cross-generation bridging."""
 
 from pet_stay_features.view_version_bridge.contracts import (
     BridgeApplicationReport,
+    ChainBridgeReport,
     FeatureBridgeMapping,
     FeatureViewContract,
     ViewPromotionReceipt,
@@ -11,6 +12,7 @@ from pet_stay_features.view_version_bridge.service import ViewVersionBridgeServi
 
 __all__ = [
     "BridgeApplicationReport",
+    "ChainBridgeReport",
     "FeatureBridgeMapping",
     "FeatureViewContract",
     "ViewPromotionReceipt",

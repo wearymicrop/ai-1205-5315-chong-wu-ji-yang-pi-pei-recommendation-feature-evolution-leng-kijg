@@ -38,6 +38,8 @@ class PetStayPolicy:
     calibration_temperature: float = 1.25
     ood_energy_threshold: float = -0.45
     batch_invariance_atol: float = 1e-6
+    vacancy_rate_min: float = 0.0
+    vacancy_rate_max: float = 1.0
 
     def policy_digest(self) -> str:
         """Return a deterministic SHA-256 hex digest of policy parameters."""
@@ -62,6 +64,8 @@ def load_pet_stay_policy(path: str | Path | None = None) -> PetStayPolicy:
         calibration_temperature=float(raw.get("calibration_temperature", 1.25)),
         ood_energy_threshold=float(raw.get("ood_energy_threshold", -0.45)),
         batch_invariance_atol=float(raw.get("batch_invariance_atol", 1e-6)),
+        vacancy_rate_min=float(raw.get("vacancy_rate_min", 0.0)),
+        vacancy_rate_max=float(raw.get("vacancy_rate_max", 1.0)),
     )
 
 
@@ -163,6 +167,19 @@ class KennelWalStore:
                     packet_json TEXT NOT NULL,
                     packet_digest TEXT NOT NULL,
                     recorded_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS assembly_audit (
+                    audit_id TEXT PRIMARY KEY,
+                    business_time_utc TEXT NOT NULL,
+                    namespace TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    view_id TEXT,
+                    host_id TEXT,
+                    reason_code TEXT,
+                    detail_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
                 );
                 """
             )
@@ -353,6 +370,39 @@ class KennelWalStore:
         with self._open() as conn:
             rows = conn.execute(
                 "SELECT * FROM feature_ledger ORDER BY rowid DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_assembly_audit(self, record: dict[str, Any]) -> None:
+        """Append an immutable business-time assembly decision (batch/host rejection/unservable)."""
+        with self.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO assembly_audit (
+                    audit_id, business_time_utc, namespace, scope, outcome,
+                    view_id, host_id, reason_code, detail_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record["audit_id"],
+                    record["business_time_utc"],
+                    record["namespace"],
+                    record["scope"],
+                    record["outcome"],
+                    record.get("view_id"),
+                    record.get("host_id"),
+                    record.get("reason_code"),
+                    record["detail_json"],
+                    record["created_at"],
+                ),
+            )
+
+    def list_assembly_audit(self, limit: int = 50) -> list[dict[str, Any]]:
+        """List recent assembly audit decisions ordered newest first."""
+        with self._open() as conn:
+            rows = conn.execute(
+                "SELECT * FROM assembly_audit ORDER BY rowid DESC LIMIT ?",
                 (limit,),
             ).fetchall()
             return [dict(r) for r in rows]

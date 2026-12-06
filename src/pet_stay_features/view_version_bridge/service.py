@@ -9,13 +9,16 @@ from typing import Mapping, Sequence
 from pet_stay_features.core.kennel_wal import KennelWalStore, PetStayError, parse_utc_timestamp
 from pet_stay_features.view_version_bridge.bridge_registry import (
     apply_feature_bridges,
+    apply_lineage_bridges,
     check_half_open_overlap,
     compute_schema_digest,
     detect_lineage_cycle,
     row_to_view_contract,
+    select_view_at_business_time,
 )
 from pet_stay_features.view_version_bridge.contracts import (
     BridgeApplicationReport,
+    ChainBridgeReport,
     FeatureBridgeMapping,
     FeatureViewContract,
     ViewPromotionReceipt,
@@ -166,6 +169,20 @@ class ViewVersionBridgeService:
             return active_matches[-1]
         return sorted(matches, key=lambda v: v.version_num)[-1]
 
+    def select_view_at(
+        self,
+        business_time_utc: str,
+        namespace: str | None = None,
+    ) -> FeatureViewContract | None:
+        """Strict business-time arbitration by effective window only.
+
+        Returns ``None`` when no legacy/active/scheduled view window covers the business
+        moment. Callers must treat that as unservable and must NOT fall back to the
+        currently ACTIVE view.
+        """
+        ns = namespace or self.namespace
+        return select_view_at_business_time(business_time_utc, self.list_views(ns))
+
     def bridge_features(
         self,
         raw_features: Mapping[str, float],
@@ -174,3 +191,14 @@ class ViewVersionBridgeService:
         """Bridge legacy or partial feature inputs into the target feature view contract."""
         contract = target_view or self.get_active_view()
         return apply_feature_bridges(contract, raw_features)
+
+    def bridge_along_lineage(
+        self,
+        raw_features: Mapping[str, float],
+        target_view: FeatureViewContract | None = None,
+        namespace: str | None = None,
+    ) -> ChainBridgeReport:
+        """Walk the full parent-view chain and apply each generation affine stage in order."""
+        contract = target_view or self.get_active_view(namespace)
+        views_by_id = {view.view_id: view for view in self.list_views(contract.namespace)}
+        return apply_lineage_bridges(raw_features, contract, views_by_id)

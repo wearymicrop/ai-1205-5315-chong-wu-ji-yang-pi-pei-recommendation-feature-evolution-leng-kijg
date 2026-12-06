@@ -14,8 +14,34 @@
 - `src/pet_stay_features/new_host_fallback/`：新店冷启层级收缩兜底、温度校准置信度与 OOD 拒识放行门
 - `src/pet_stay_features/snapshot_key_cache/`：依赖图环路检查与基于视图/策略/编码器摘要的缓存失效键管理
 - `src/pet_stay_features/pet_feature_ledger/`：精排特征包组装、WAL 落账与跨特征版本回放核验
-- `src/pet_stay_features/cli.py`：`demo`、`degraded`、`assemble`、`replay` 命令行接口
+- `src/pet_stay_features/feature_assembly/`：**业务时刻特征装配入口**——按 `[effective_from, effective_until)` 仅依生效窗仲裁旧版/现役/已排期视图，无窗即返回 `UNSERVABLE`（不借用现役视图）；沿父视图血缘逐代顺序套用缩放/偏移；必填源特征缺失或空置率越界仅拒该户（不补零打分、不连带整批），并写装配审计台账
+- `src/pet_stay_features/cli.py`：`demo`、`degraded`、`assemble`、`assemble-at`、`replay` 命令行接口
 - `src/pet_stay_features/server.py`：`ThreadingHTTPServer` 多路由 JSON HTTP 服务（端口 `18415`）
+
+## 业务时刻装配语义（`feature_assembly`）
+
+```python
+from pet_stay_features.cli import PetStayEngine
+
+engine = PetStayEngine("pet_stay.sqlite3", "configs/pet_stay_policy.json")
+entry = engine.feature_assembly
+
+# 业务时刻 2027-06-01：只按生效窗选中当时生效的视图（可能仍是 STAGED 已排期视图）
+outcome = entry.assemble_one(host_slice_dict, business_time_utc="2027-06-01T10:00:00Z")
+if outcome.packet is not None:
+    packet = outcome.packet          # 精排特征包，已落 feature_ledger，可 replay
+else:
+    rejection = outcome.rejection    # MISSING_REQUIRED_SOURCE_FEATURE / VACANCY_RATE_OUT_OF_RANGE
+
+# 批量：坏户进入 rejections，好户照常产出 packets，互不连带
+batch = entry.assemble_batch(slice_list, business_time_utc="2026-12-05T10:00:00Z")
+# 无任何视图窗覆盖业务时刻：batch.status == "UNSERVABLE"，reason_code == "NO_EFFECTIVE_VIEW"
+```
+
+- 视图仲裁**只看生效窗**，不看 `STAGED/ACTIVE/RETIRED` 状态；未到 `effective_from` 的已排期视图不服务现网。
+- 三代视图 `v1(vacancy_rate) -> v2(vacancy_pct, ×100) -> v3(occupancy_index, ×0.1+0.25)` 会沿血缘逐代变换，不会跳过中间视图把末代缩放/偏移一次性套到旧字段；输入携带任意一代字段名均兼容。
+- 每条精排包写入同一 SQLite WAL 台账（信封含 `business_time_utc` 与 `assembly_bridge=lineage`），`engine.ledger.replay_entry(ledger_id)` 可逐字回放；拒户与不可服务决策写入 `assembly_audit` 审计表。
+- CLI：`python -m pet_stay_features.cli --db <db> assemble-at --host-id h1 --business-time 2026-06-01T10:00:00Z`，或 `assemble-at --input-json request.json`（支持 `slices` 批量）。HTTP：`POST /api/features/assemble-at`（别名 `/api/assembly/assemble`），审计 `GET /api/assembly/audit`。
 
 ## 快速运行
 

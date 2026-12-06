@@ -10,5 +10,7 @@
   "ood_mahalanobis_threshold": 3.8,
   "calibration_temperature": 1.25,
   "ood_energy_threshold": -0.45,
-  "batch_invariance_atol": 1e-6
+  "batch_invariance_atol": 1e-6,
+  "vacancy_rate_min": 0.0,
+  "vacancy_rate_max": 1.0
 }

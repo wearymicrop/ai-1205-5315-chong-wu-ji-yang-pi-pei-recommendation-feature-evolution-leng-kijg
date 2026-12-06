@@ -91,3 +91,30 @@ class BridgeApplicationReport:
         payload["applied_rules"] = list(self.applied_rules)
         payload["missing_fields_filled"] = list(self.missing_fields_filled)
         return payload
+
+
+@dataclass(frozen=True)
+class ChainBridgeReport:
+    """Outcome of walking the full view lineage and applying each stage affine transform in order.
+
+    Duck-types ``BridgeApplicationReport`` so the packet assembler can consume it directly,
+    while additionally carrying the traversed lineage path and per-stage transform trace
+    required for replay and migration auditing.
+    """
+
+    target_view_id: str
+    target_version: int
+    schema_digest: str
+    bridged_features: dict[str, float]
+    applied_rules: tuple[str, ...] = field(default_factory=tuple)
+    missing_fields_filled: tuple[str, ...] = field(default_factory=tuple)
+    lineage_path: tuple[str, ...] = field(default_factory=tuple)
+    stage_trace: tuple[dict[str, Any], ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["applied_rules"] = list(self.applied_rules)
+        payload["missing_fields_filled"] = list(self.missing_fields_filled)
+        payload["lineage_path"] = list(self.lineage_path)
+        payload["stage_trace"] = list(self.stage_trace)
+        return payload

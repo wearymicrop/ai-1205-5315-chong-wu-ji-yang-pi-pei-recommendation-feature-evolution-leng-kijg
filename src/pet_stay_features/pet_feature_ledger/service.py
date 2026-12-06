@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
 from pet_stay_features.breed_oof_encoder.service import BreedOofEncoderService
-from pet_stay_features.core.kennel_wal import KennelWalStore, PetStayError, stable_json_digest
+from pet_stay_features.core.kennel_wal import KennelWalStore, PetStayError, PetStayPolicy, stable_json_digest
 from pet_stay_features.kennel_slice_reader.contracts import KennelSlice
 from pet_stay_features.kennel_slice_reader.service import KennelSliceReaderService
 from pet_stay_features.late_ping_quarantine.service import LatePingQuarantineService
@@ -57,6 +57,7 @@ class PetFeatureLedgerService:
         oof_encoder: BreedOofEncoderService,
         fallback: NewHostFallbackService,
         cache: SnapshotKeyCacheService,
+        policy: PetStayPolicy | None = None,
     ) -> None:
         self.wal = wal
         self.reader = reader
@@ -65,6 +66,7 @@ class PetFeatureLedgerService:
         self.oof_encoder = oof_encoder
         self.fallback = fallback
         self.cache = cache
+        self.policy = policy or PetStayPolicy()
 
     def assemble_single(
         self,
@@ -72,11 +74,40 @@ class PetFeatureLedgerService:
         watermark_utc: str,
         target_view_id: str | None = None,
         record_wal: bool = True,
+        *,
+        view_contract: FeatureViewContract | None = None,
+        business_time_utc: str | None = None,
+        chain_bridge: bool = False,
     ) -> RankingFeaturePacket:
-        """Run full DAG pipeline for one host slice, consulting snapshot cache and WAL ledger."""
+        """Run full DAG pipeline for one host slice, consulting snapshot cache and WAL ledger.
+
+        ``view_contract`` pins the view already arbitrated at the business moment by the
+        assembly entry; when omitted the legacy ACTIVE-view resolution is used. With
+        ``chain_bridge=True`` fields are migrated through the full intermediate-view
+        lineage instead of a single target-stage projection.
+        """
         self.cache.verify_dag(DEFAULT_PIPELINE_DAG, raise_on_cycle=True)
         norm = self.reader.parse_single(raw_slice)
-        view = self._resolve_view(target_view_id)
+        if view_contract is not None:
+            view = view_contract
+        elif target_view_id is not None:
+            view = self._resolve_view(target_view_id)
+        elif business_time_utc is not None:
+            # Direct business-time call without a pre-arbitrated view: strict window
+            # selection only; never fall back to the ACTIVE view.
+            view = self.bridge.select_view_at(business_time_utc)
+            if view is None:
+                raise PetStayError(
+                    "NO_EFFECTIVE_VIEW",
+                    (
+                        f"No legacy/active/scheduled view effective window covers business "
+                        f"moment {business_time_utc}; returning unservable instead of borrowing "
+                        "the ACTIVE view"
+                    ),
+                    {"business_time_utc": business_time_utc},
+                )
+        else:
+            view = self._resolve_view(None)
         cache_input = {
             "slice": norm.to_dict(),
             "watermark_utc": watermark_utc,
@@ -112,7 +143,10 @@ class PetFeatureLedgerService:
             breed_res = self.oof_encoder.encode_slice(norm)
             fb_res = self.fallback.fallback_single(norm, breed_res, q_decision)
             raw_feats = build_raw_feature_map(norm, breed_res, fb_res)
-            bridge_report = self.bridge.bridge_features(raw_feats, target_view=view)
+            if chain_bridge:
+                bridge_report = self.bridge.bridge_along_lineage(raw_feats, target_view=view)
+            else:
+                bridge_report = self.bridge.bridge_features(raw_feats, target_view=view)
             packet = assemble_packet_dict(
                 ledger_id=ledger_id,
                 norm_slice=norm,
@@ -126,7 +160,13 @@ class PetFeatureLedgerService:
             self.cache.store(probe.spec, norm.host_id, packet.to_dict())
 
         if record_wal:
-            self._persist_packet(packet, raw_slice, watermark_utc)
+            self._persist_packet(
+                packet,
+                raw_slice,
+                watermark_utc,
+                business_time_utc=business_time_utc,
+                chain_bridge=chain_bridge,
+            )
         return packet
 
     def assemble_batch(
@@ -162,20 +202,77 @@ class PetFeatureLedgerService:
             quarantined_count=quarantined,
         )
 
+    def _business_time_entry(self) -> Any:
+        """Lazily build the business-time assembly entry (avoids a package import cycle)."""
+        from pet_stay_features.feature_assembly.service import FeatureAssemblyEntry
+
+        return FeatureAssemblyEntry(self, self.bridge, self.wal, policy=self.policy)
+
+    def assemble_at_business_time(
+        self,
+        raw_slice: KennelSlice | Mapping[str, Any],
+        business_time_utc: str,
+        watermark_utc: str | None = None,
+        target_view_id: str | None = None,
+        record_wal: bool = True,
+    ) -> Any:
+        """Delegate a single-host business-time assembly to the feature_assembly entry."""
+        return self._business_time_entry().assemble_one(
+            raw_slice,
+            business_time_utc=business_time_utc,
+            watermark_utc=watermark_utc,
+            target_view_id=target_view_id,
+            record_wal=record_wal,
+        )
+
+    def assemble_batch_at_business_time(
+        self,
+        raw_slices: Sequence[KennelSlice | Mapping[str, Any]],
+        business_time_utc: str,
+        watermark_utc: str | None = None,
+        target_view_id: str | None = None,
+        record_wal: bool = True,
+    ) -> Any:
+        """Delegate a batch business-time assembly to the feature_assembly entry."""
+        return self._business_time_entry().assemble_batch(
+            raw_slices,
+            business_time_utc=business_time_utc,
+            watermark_utc=watermark_utc,
+            target_view_id=target_view_id,
+            record_wal=record_wal,
+        )
+
     def replay_entry(self, ledger_id: str, target_view_id: str | None = None) -> LedgerReplayAudit:
-        """Replay a stored WAL ledger record against target_view_id (or current active view)."""
+        """Replay a stored WAL ledger record against target_view_id (or current active view).
+
+        Records produced by the business-time assembly entry carry ``assembly_bridge=lineage``
+        and ``business_time_utc``; they are replayed with the same strict lineage walk and
+        the originally recorded view pinned unless an explicit override is supplied.
+        """
         row = self.wal.get_ledger_entry(ledger_id)
         if row is None:
             raise PetStayError("LEDGER_NOT_FOUND", f"Unknown ledger_id: {ledger_id}", {"ledger_id": ledger_id})
         payload = json.loads(str(row["packet_json"]))
         input_snapshot = payload["raw_input"]
         watermark_utc = str(payload["watermark_utc"])
-        replayed = self.assemble_single(
-            input_snapshot,
-            watermark_utc=watermark_utc,
-            target_view_id=target_view_id,
-            record_wal=False,
-        )
+        lineage_mode = str(payload.get("assembly_bridge", "single")) == "lineage"
+        if lineage_mode:
+            pinned_view_id = target_view_id or str(row["view_id"])
+            replayed = self.assemble_single(
+                input_snapshot,
+                watermark_utc=watermark_utc,
+                record_wal=False,
+                view_contract=self._resolve_view(pinned_view_id),
+                business_time_utc=str(payload.get("business_time_utc") or watermark_utc),
+                chain_bridge=True,
+            )
+        else:
+            replayed = self.assemble_single(
+                input_snapshot,
+                watermark_utc=watermark_utc,
+                target_view_id=target_view_id,
+                record_wal=False,
+            )
         return compute_replay_audit(row, replayed)
 
     def recent_entries(self, limit: int = 20) -> list[dict[str, Any]]:
@@ -211,11 +308,18 @@ class PetFeatureLedgerService:
         packet: RankingFeaturePacket,
         raw_slice: KennelSlice | Mapping[str, Any],
         watermark_utc: str,
+        *,
+        business_time_utc: str | None = None,
+        chain_bridge: bool = False,
     ) -> None:
         raw_dict = raw_slice.to_dict() if isinstance(raw_slice, KennelSlice) else dict(raw_slice)
         envelope = packet.to_dict()
         envelope["raw_input"] = raw_dict
         envelope["watermark_utc"] = watermark_utc
+        if business_time_utc is not None:
+            envelope["business_time_utc"] = business_time_utc
+        if chain_bridge:
+            envelope["assembly_bridge"] = "lineage"
         now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         self.wal.append_ledger_entry(
             {

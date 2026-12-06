@@ -104,6 +104,48 @@ def _ep_assemble_features(engine: PetStayEngine, _params: dict[str, str], body: 
     return int(HTTPStatus.OK), pkt.to_dict()
 
 
+def _ep_assemble_at_business_time(
+    engine: PetStayEngine, _params: dict[str, str], body: dict[str, Any]
+) -> tuple[int, dict[str, Any]]:
+    """Business-time assembly entry: window-only view arbitration plus per-host gates."""
+    business_time = str(
+        body.get("business_time_utc")
+        or body.get("business_time")
+        or body.get("as_of_utc")
+        or body.get("as_of")
+        or ""
+    ).strip()
+    if not business_time:
+        return int(HTTPStatus.BAD_REQUEST), {
+            "error": "INVALID_REQUEST",
+            "message": "business_time_utc (or as_of_utc) is required",
+        }
+    watermark = body.get("watermark_utc") or body.get("watermark")
+    target_view = body.get("target_view_id")
+    record_wal = bool(body.get("record_wal", True))
+    if "slices" in body:
+        outcome = engine.feature_assembly.assemble_batch(
+            body["slices"],
+            business_time_utc=business_time,
+            watermark_utc=str(watermark) if watermark else None,
+            target_view_id=target_view,
+            record_wal=record_wal,
+        )
+        return int(HTTPStatus.OK), outcome.to_dict()
+    outcome = engine.feature_assembly.assemble_one(
+        body["slice"],
+        business_time_utc=business_time,
+        watermark_utc=str(watermark) if watermark else None,
+        target_view_id=target_view,
+        record_wal=record_wal,
+    )
+    return int(HTTPStatus.OK), outcome.to_dict()
+
+
+def _ep_list_assembly_audit(engine: PetStayEngine, _params: dict[str, str], _body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    return int(HTTPStatus.OK), {"events": engine.feature_assembly.recent_audit_events(limit=50)}
+
+
 def _ep_list_ledger(engine: PetStayEngine, _params: dict[str, str], _body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     return int(HTTPStatus.OK), {"entries": engine.ledger.recent_entries(limit=25)}
 
@@ -130,6 +172,9 @@ API_ROUTE_TABLE: tuple[tuple[str, re.Pattern[str], EndpointFn], ...] = (
     ("POST", re.compile(r"^/api/views/(?P<view_id>[A-Za-z0-9._-]+)/promote$"), _ep_promote_view),
     ("POST", re.compile(r"^/api/oof/fit$"), _ep_fit_oof),
     ("POST", re.compile(r"^/api/features/assemble$"), _ep_assemble_features),
+    ("POST", re.compile(r"^/api/features/assemble-at$"), _ep_assemble_at_business_time),
+    ("POST", re.compile(r"^/api/assembly/assemble$"), _ep_assemble_at_business_time),
+    ("GET", re.compile(r"^/api/assembly/audit$"), _ep_list_assembly_audit),
     ("GET", re.compile(r"^/api/ledger$"), _ep_list_ledger),
     ("POST", re.compile(r"^/api/ledger/(?P<ledger_id>[A-Za-z0-9._-]+)/replay$"), _ep_replay_ledger),
     ("POST", re.compile(r"^/api/demo$"), _ep_demo),
